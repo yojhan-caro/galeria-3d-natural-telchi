@@ -17,6 +17,9 @@ const fmt = n => new Intl.NumberFormat('es-CL', { style: 'currency', currency: '
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const pad = n => String(n).padStart(2, '0');
 const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
+/* cambia el tamaño del lienzo solo si de verdad cambió (reasignarlo borra y vuelve a reservar memoria de video) */
+function sizeTo(r, w, h) { const v = r.getSize(new THREE.Vector2()), pr = r.getPixelRatio(); if (v.x !== w || v.y !== h || r._pr !== pr) { r.setSize(w, h, false); r._pr = pr; } }
+const LOW = matchMedia('(hover: none), (pointer: coarse)').matches || innerWidth < 820;  // celulares y tablets
 const mob = () => innerWidth < 821;
 const catLabel = id => (CATS.find(c => c.id === id) || {}).label || id;
 const S = { mode: 'shelf', filter: 'todos', sel: 0, hover: -1, qty: 1 };
@@ -32,7 +35,7 @@ const V = (() => {
   const canvas = $('#jar3d'); let renderer;
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }); if (!renderer.getContext()) throw 0; }
   catch (e) { document.documentElement.classList.add('no3d'); return null; }
-  renderer.setPixelRatio(Math.min(devicePixelRatio, mob() ? 1.6 : 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, LOW ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .98;
   const scene = new THREE.Scene();
   scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(renderer), .03).texture;
@@ -47,8 +50,8 @@ const V = (() => {
   const rim2 = new THREE.PointLight(0xffffff, 0, 12); rim2.position.set(0, 2.6, 3.2); scene.add(rim2);
   const DUR = .95, OFF = 3.6;
   const easeO = t => 1 - Math.pow(1 - t, 3), easeI = t => t * t * t;
-  let cur = null; const outs = [];
-  const setOp = (w, o) => { w.userData.mats.forEach(m => { m.transparent = o < .999; m.opacity = o; m.depthWrite = o > .5; }); };
+  let cur = null; const outs = []; const jarCache = new Map();
+  const setOp = (w, o) => { w.userData.mats.forEach(m => { m.transparent = true; m.opacity = o; m.depthWrite = o > .5; }); };
   const v = { rot: 0, target: 0, vel: 0, drag: false, idle: 0, jar: null, slug: '' };
   const t11 = Math.tan(THREE.MathUtils.degToRad(11));
   const camS = { d: 20, ly: 2, x: 0 }, camT = { d: 20, ly: 2, x: 0 };
@@ -67,7 +70,7 @@ const V = (() => {
     return { top, bottom, left, right, W, H };
   };
   v.fit = (snap) => {
-    const g = v.region(), { W, H } = g; renderer.setSize(W, H, false); cam.aspect = W / H;
+    const g = v.region(), { W, H } = g; sizeTo(renderer, W, H); cam.aspect = W / H;
     const rh = g.bottom - g.top, rw = g.right - g.left;
     let jarPx = Math.min(rh * .94, (rw * (mob() ? (W > 560 ? .42 : .6) : .42)) * JAR_HEIGHT / 2.1, H * (W > 560 && mob() ? .52 : .66));
     const f = jarPx / H, visH = JAR_HEIGHT / f, d = visH / (2 * t11);
@@ -84,7 +87,8 @@ const V = (() => {
   v.set = async (p, dir = 0) => {
     if (v.slug === p.slug) return; v.slug = p.slug;
     const lab = await labelFor(p); if (v.slug !== p.slug) return;
-    const jar = buildJar(lab), w = new THREE.Group(); w.add(jar);
+    let jar = jarCache.get(p.slug); if (!jar) { jar = buildJar(lab); jarCache.set(p.slug, jar); } if (jar.parent) { const g = jar.parent; g.remove(jar); const k = outs.indexOf(g); if (k >= 0) outs.splice(k, 1); scene.remove(g); }
+    const w = new THREE.Group(); w.add(jar);
     w.userData = { mats: jar.userData.materials, t: dir && !REDUCE ? 0 : 1, dir, t0: performance.now() };
     if (cur) { if (dir && !REDUCE) { cur.userData.t = 0; cur.userData.t0 = performance.now(); cur.userData.dir = dir; cur.userData.base = cur.rotation.y; outs.push(cur); } else scene.remove(cur); }
     cur = w; scene.add(w); setOp(w, w.userData.t < 1 ? 0 : 1);
@@ -121,6 +125,17 @@ const V = (() => {
     
     renderer.render(scene, cam);
   };
+  v.warm = async () => {
+    for (const p of P) {
+      if (jarCache.has(p.slug)) continue;
+      const lab = await labelFor(p).catch(() => null); if (!lab) continue;
+      const jar = buildJar(lab); jarCache.set(p.slug, jar);
+      jar.userData.materials.forEach(m => { m.transparent = true; ['map', 'normalMap'].forEach(k => m[k] && renderer.initTexture(m[k])); });
+      if (!v.compiled) { const g = new THREE.Group(); g.add(jar); g.visible = true; scene.add(g); renderer.compile(scene, cam); renderer.render(scene, cam); scene.remove(g); g.remove(jar); v.compiled = true; }
+      await new Promise(r => (window.requestIdleCallback || setTimeout)(r, { timeout: 400 }));
+    }
+  };
+  v.renderer = renderer;
   let lx = 0, ly = 0, axis = '';
   canvas.addEventListener('pointerdown', e => { v.drag = true; lx = e.clientX; ly = e.clientY; axis = ''; v.vel = 0; try { canvas.setPointerCapture(e.pointerId); } catch (_) {} });
   canvas.addEventListener('pointermove', e => {
@@ -171,7 +186,7 @@ const T = (() => {
   const canvas = $('#table'); let renderer;
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }); if (!renderer.getContext()) throw 0; }
   catch (e) { return null; }
-  renderer.setPixelRatio(Math.min(devicePixelRatio, mob() ? 1.5 : 1.8));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, LOW ? 1.25 : 1.8));
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12;
   const scene = new THREE.Scene();
   scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(renderer), .03).texture;
@@ -187,7 +202,7 @@ const T = (() => {
     const c = document.createElement('canvas'); c.width = 1024; c.height = 1024; const x = c.getContext('2d');
     const g = x.createRadialGradient(512, 512, 0, 512, 512, 512); g.addColorStop(0, '#E9D3AE'); g.addColorStop(1, '#D3B184'); x.fillStyle = g; x.fillRect(0, 0, 1024, 1024);
     for (let r = 8; r < 512; r += 5 + Math.random() * 9) { x.strokeStyle = `rgba(120,80,40,${.035 + Math.random() * .05})`; x.lineWidth = 1 + Math.random() * 1.5; x.beginPath(); x.ellipse(512, 512, r, r * (.985 + Math.random() * .02), Math.random(), 0, Math.PI * 2); x.stroke(); }
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = LOW ? 4 : 8; return t;
   })();
 
   // --- decorados por formato
@@ -250,7 +265,7 @@ const T = (() => {
   t.goTo = (i, instant) => { let d = wrapK(i - t.target); t.target += d; t.vel = 0; t.idle = 0; if (instant) t.c = t.target; };
   t.spinning = () => Math.abs(t.target - t.c) > .03;
   t.fit = () => {
-    const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+    const w = innerWidth, h = innerHeight; sizeTo(renderer, w, h); cam.aspect = w / h; cam.updateProjectionMatrix();
     const ch = $('#chips').getBoundingClientRect(), top = Math.max($('.intro').getBoundingClientRect().bottom, getComputedStyle($('#chips')).position === 'fixed' ? ch.bottom : 64, 64) + 8, bot = $('.cap').getBoundingClientRect().top - 4;
     t.rh = Math.max(160, bot - top); t.cy = (top + bot) / 2; document.documentElement.style.setProperty('--hz', (t.cy + t.rh * .22) + 'px');
   };
@@ -294,7 +309,7 @@ const T = (() => {
   canvas.addEventListener('pointerleave', () => { if (t.hover !== -1) { t.hover = -1; caption(); } });
   let wl = 0; canvas.addEventListener('wheel', e => { const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; if (Math.abs(d) < 14) return; const now = performance.now(); if (now - wl < 420) return; wl = now; tStep(d > 0 ? 1 : -1); }, { passive: true });
 
-  const op = (m, o) => { m.transparent = o < .99; m.opacity = o; m.depthWrite = o > .5; };
+  const op = (m, o) => { m.transparent = true; m.opacity = o; m.depthWrite = o > .5; };
   let clock = 0;
   t.frame = dt => {
     clock += dt; t.idle += dt;
@@ -339,6 +354,7 @@ const T = (() => {
     renderer.render(scene, cam);
   };
   t.setLayout = name => { if (name === LAY) return; t.mixFrom = { ...t.mix }; t.mixT0 = performance.now(); LAY = name; try { localStorage.setItem('nt-layout', name); } catch (e) {} t.idle = 0; };
+  t.renderer = renderer;
   return t;
 })();
 if (!T) document.documentElement.classList.add('no3d');
@@ -417,10 +433,10 @@ function ghosts() {
     const jw = (V ? V.jarPx : innerHeight * .5) * 774 / 981, gap = Math.max(m ? 40 : 20, (jw * .62 + jw * .45) / innerWidth * 100), step = m ? 14 : Math.min(11, gap * .45);
     const left = 50 + sg * (a ? gap + (a - 1) * step : 0);
     const op = a === 0 ? 0 : a === 1 ? (sg > 0 ? .55 : .38) : a === 2 ? .22 : 0;
-    const base = V ? V.cx / innerWidth * 100 : 50; el.style.left = (a > 3 ? 50 + sg * 120 : base + (left - 50)) + 'vw';
+    const base = V ? V.cx / innerWidth * 100 : 50, X = a > 3 ? 50 + sg * 120 : base + (left - 50); el.style.left = '0';
     el.style.opacity = m ? op * .6 : op;
-    el.style.transform = `translate(-50%,-44%) scale(${a === 0 ? 1.25 : 1 - a * .07})`;
-    el.style.filter = `blur(${a === 0 ? 8 : 1.5 + a}px) saturate(.75) contrast(.9)`;
+    el.style.transform = `translate(calc(${X}vw - 50%),-44%) scale(${a === 0 ? 1.25 : 1 - a * .07})`;
+    el.style.filter = LOW ? 'none' : `blur(${a === 0 ? 8 : 1.5 + a}px) saturate(.75) contrast(.9)`;
     el.style.zIndex = 5 - a; el.style.pointerEvents = a && a <= 2 ? 'auto' : 'none';
   });
 }
@@ -562,17 +578,19 @@ let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() 
   caption(); $('#loader').classList.add('done');
   if (V) {
     V.fit();
-    let last = performance.now(), wasShelf = true, leftAt = 0;
+    let last = performance.now(), wasShelf = true, leftAt = 0; const perf = { acc: 0, n: 0, pr: Math.min(devicePixelRatio, LOW ? 1.5 : 2) };
     const loop = now => {
       const dt = Math.min(.05, (now - last) / 1000); last = now;
       const shelf = S.mode === 'shelf'; if (wasShelf && !shelf) leftAt = now; wasShelf = shelf;
-      if (T && (shelf || now - leftAt < 700)) T.frame(dt);
+      if (T && (shelf || now - leftAt < (LOW ? 0 : 700))) T.frame(dt);
+      perf.acc += dt; perf.n++; if (perf.acc > 1.5) { const avg = perf.acc / perf.n; perf.acc = perf.n = 0;
+        if (avg > 1 / 42 && perf.pr > 1) { perf.pr = Math.max(1, perf.pr - .25); [T && T.renderer, V && V.renderer].forEach(r => r && r.setPixelRatio(Math.min(r.getPixelRatio(), perf.pr))); if (T) T.fit(); if (V) V.fit(); } }
       if (!shelf) V.frame(dt);
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
     // precarga de etiquetas en segundo plano
-    setTimeout(() => P.forEach(p => labelFor(p).catch(() => {})), 1200);
+    setTimeout(() => V.warm(), 900);
   }
   const m = location.hash.match(/^#([\w-]+)$/); const i = m ? P.findIndex(p => p.slug === m[1]) : -1;
   if (i >= 0) { await openFocus(i); setTimeout(openDetail, 300); }

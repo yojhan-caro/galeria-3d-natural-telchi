@@ -567,6 +567,34 @@ body,button,input{font-family:var(--B)}
 .chip-blob{background:var(--ink-btn)}
 ::selection{background:var(--lime-l);color:#212121}
 </style>
+<style id="perf">
+/* ===== Rendimiento ===== */
+/* el tinte global ya no se usa: su animación recalculaba estilos de toda la página en cada cambio de producto */
+:root{transition:none!important}
+/* salir de la vitrina sin desenfoque (blur sobre un canvas 3D a pantalla completa es lo más caro para un celular) */
+body:not(.m-shelf) .shelf-zone{filter:none!important}
+/* capas que no se ven dejan de componerse */
+.shelf-zone{transition:opacity .45s var(--ease),transform .6s var(--ease),visibility 0s 0s!important}
+body:not(.m-shelf) .shelf-zone{visibility:hidden;transition:opacity .45s var(--ease),transform .6s var(--ease),visibility 0s .6s!important}
+.focus{visibility:hidden;transition:opacity .5s var(--ease),visibility 0s .5s!important}
+body:not(.m-shelf) .focus{visibility:visible;transition:opacity .5s var(--ease),visibility 0s 0s!important}
+#table,#jar3d{will-change:transform;transform:translateZ(0)}
+.ghost{left:0;transition:transform .9s var(--ease),opacity .7s var(--ease),filter .9s var(--ease)!important;will-change:transform,opacity}
+/* animaciones de entrada sin blur */
+@keyframes rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+@keyframes swapIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+/* celulares y tablets: sin vidrio esmerilado (backdrop-filter) ni degradados animados */
+@media (hover:none),(pointer:coarse),(max-width:820px){
+  *,*::before,*::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+  .top,.chips,.cap-row,.layouts,.seg,.close,.counter,.hint,.arrow,.tnav{background:rgba(255,255,255,.94)!important}
+  .studio{transition:opacity .5s var(--ease)!important}
+  .scrim{background:rgba(33,33,33,.32)!important}
+  .ghost{filter:none!important}
+  .drawer,.detail{will-change:transform}
+  /* al abrir un frasco la vitrina se apaga de inmediato: el frasco "vuela" encima y no hay dos escenas 3D a la vez */
+  body:not(.m-shelf) .shelf-zone{transform:none!important;transition:opacity .22s ease,visibility 0s .22s!important}
+}
+</style>
 <script type="module" src="assets/repisa.js"></script>
 </body>
 </html>
