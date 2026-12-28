@@ -87,7 +87,7 @@ const V = (() => {
   v.set = async (p, dir = 0) => {
     if (v.slug === p.slug) return; v.slug = p.slug;
     const lab = await labelFor(p); if (v.slug !== p.slug) return;
-    let jar = jarCache.get(p.slug); if (!jar) { jar = buildJar(lab); jarCache.set(p.slug, jar); } if (jar.parent) { const g = jar.parent; g.remove(jar); const k = outs.indexOf(g); if (k >= 0) outs.splice(k, 1); scene.remove(g); }
+    let jar = jarCache.get(p.slug); if (!jar) { jar = buildJar(lab, { maxW: LOW ? 1536 : 2048 }); jarCache.set(p.slug, jar); } if (jar.parent) { const g = jar.parent; g.remove(jar); const k = outs.indexOf(g); if (k >= 0) outs.splice(k, 1); scene.remove(g); }
     const w = new THREE.Group(); w.add(jar);
     w.userData = { mats: jar.userData.materials, t: dir && !REDUCE ? 0 : 1, dir, t0: performance.now() };
     if (cur) { if (dir && !REDUCE) { cur.userData.t = 0; cur.userData.t0 = performance.now(); cur.userData.dir = dir; cur.userData.base = cur.rotation.y; outs.push(cur); } else scene.remove(cur); }
@@ -129,7 +129,7 @@ const V = (() => {
     for (const p of P) {
       if (jarCache.has(p.slug)) continue;
       const lab = await labelFor(p).catch(() => null); if (!lab) continue;
-      const jar = buildJar(lab); jarCache.set(p.slug, jar);
+      const jar = buildJar(lab, { maxW: LOW ? 1536 : 2048 }); jarCache.set(p.slug, jar);
       jar.userData.materials.forEach(m => { m.transparent = true; ['map', 'normalMap'].forEach(k => m[k] && renderer.initTexture(m[k])); });
       if (!v.compiled) { const g = new THREE.Group(); g.add(jar); g.visible = true; scene.add(g); renderer.compile(scene, cam); renderer.render(scene, cam); scene.remove(g); g.remove(jar); v.compiled = true; }
       await new Promise(r => (window.requestIdleCallback || setTimeout)(r, { timeout: 400 }));
@@ -169,6 +169,8 @@ function blob(snap) {
   if (box.scrollWidth > box.clientWidth) { const c = L + on.offsetWidth / 2 - box.clientWidth / 2; box.scrollTo({ left: c, behavior: snap || REDUCE ? 'auto' : 'smooth' }); }
 }
 document.fonts.ready.then(() => blob(true)); addEventListener('resize', () => blob(true));
+if (window.ResizeObserver) { const ro = new ResizeObserver(() => blob(true)); ro.observe($('#chips')); $$('.chip').forEach(c => ro.observe(c)); }
+document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', () => blob(true));
 $('#srList').innerHTML = P.map((p, i) => `<li><button data-open="${i}">Ver ${esc(p.nombre)}</button></li>`).join('');
 const items = [];
 const N = P.length, STEP = Math.PI * 2 / N, RING = 3.6, JS = .64;
@@ -237,7 +239,7 @@ const T = (() => {
   P.forEach(async (p, i) => {
     const big = await labelFor(p);
     const c = document.createElement('canvas'); c.width = 1280; c.height = Math.round(big.height * 1280 / big.width); c.getContext('2d').drawImage(big, 0, 0, c.width, c.height);
-    const jar = buildJar(c); slots[i].jar = jar; slots[i].mats = jar.userData.materials; slots[i].g.add(jar);
+    const jar = buildJar(c, { lite: LOW }); slots[i].jar = jar; slots[i].mats = jar.userData.materials; slots[i].g.add(jar);
   });
 
   /* posición de cada frasco según formato. k = distancia al frente (0 = seleccionado) */

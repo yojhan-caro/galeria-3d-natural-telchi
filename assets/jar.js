@@ -102,17 +102,25 @@ export function composeLabel(front, p) {
 }
 
 /* Construye el frasco. labelCanvas: resultado de composeLabel */
+let ridgeShared = null;
+/* Reduce la etiqueta a un ancho máximo (memoria de video: 2338 px de ancho pesan ~11 MB por frasco) */
+function fitLabel(c, maxW) {
+  const w = c.width || c.naturalWidth; if (!maxW || w <= maxW) return c;
+  const h = Math.round((c.height || c.naturalHeight) * maxW / w), o = document.createElement('canvas'); o.width = maxW; o.height = h;
+  const x = o.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, maxW, h); return o;
+}
 export function buildJar(labelCanvas, opts = {}) {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.LatheGeometry(toPts(BODY), 96),
-    new THREE.MeshPhysicalMaterial({ color: opts.glass || 0x0b0706, roughness: .2, metalness: 0, clearcoat: 1, clearcoatRoughness: .05, envMapIntensity: .75 }));
-  const nm = ridgeNormalMap();
-  const cap = new THREE.Mesh(new THREE.LatheGeometry(toPts(CAP), 160),
-    new THREE.MeshPhysicalMaterial({ color: 0x0c0c0d, roughness: .5, metalness: 0, normalMap: nm, normalScale: new THREE.Vector2(.9, .9), clearcoat: .2, envMapIntensity: .7 }));
+  const g = new THREE.Group(), lite = !!opts.lite, M = lite ? THREE.MeshStandardMaterial : THREE.MeshPhysicalMaterial;
+  labelCanvas = fitLabel(labelCanvas, opts.maxW || (lite ? 1024 : 2048));
+  const body = new THREE.Mesh(new THREE.LatheGeometry(toPts(BODY), lite ? 48 : 96),
+    new M(lite ? { color: opts.glass || 0x0b0706, roughness: .16, metalness: 0, envMapIntensity: .9 } : { color: opts.glass || 0x0b0706, roughness: .2, metalness: 0, clearcoat: 1, clearcoatRoughness: .05, envMapIntensity: .75 }));
+  const nm = ridgeShared || (ridgeShared = ridgeNormalMap());
+  const cap = new THREE.Mesh(new THREE.LatheGeometry(toPts(CAP), lite ? 64 : 160),
+    new M(Object.assign({ color: 0x0c0c0d, roughness: .5, metalness: 0, normalMap: nm, normalScale: new THREE.Vector2(.9, .9), envMapIntensity: .7 }, lite ? {} : { clearcoat: .2 })));
   const tex = new THREE.CanvasTexture(labelCanvas);
-  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.userData.mimeType = 'image/jpeg';
-  const label = new THREE.Mesh(new THREE.CylinderGeometry(LABEL.r, LABEL.r, LABEL.y1 - LABEL.y0, 160, 1, true, -Math.PI, Math.PI * 2),
-    new THREE.MeshPhysicalMaterial({ map: tex, roughness: .42, metalness: 0, clearcoat: .35, clearcoatRoughness: .3, envMapIntensity: .45 }));
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = lite ? 2 : 8; tex.userData.mimeType = 'image/jpeg';
+  const label = new THREE.Mesh(new THREE.CylinderGeometry(LABEL.r, LABEL.r, LABEL.y1 - LABEL.y0, lite ? 64 : 160, 1, true, -Math.PI, Math.PI * 2),
+    new M(Object.assign({ map: tex, roughness: .42, metalness: 0, envMapIntensity: .45 }, lite ? {} : { clearcoat: .35, clearcoatRoughness: .3 })));
   label.position.y = (LABEL.y0 + LABEL.y1) / 2;
   body.name = 'Frasco'; cap.name = 'Tapa'; label.name = 'Etiqueta';
   g.add(body, label, cap);
